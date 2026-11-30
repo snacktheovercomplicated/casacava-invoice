@@ -33,6 +33,7 @@ export default function Customers() {
     { id: string; customer: Partial<Customer> } | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  const isNew = editing !== null && !customers?.some((c) => c.id === editing.id);
 
   const load = useCallback(() => {
     readThrough("customers", () => api.listCustomers())
@@ -88,8 +89,8 @@ export default function Customers() {
         ? (
           <EmptyState
             glyph={<IconCustomers size={24} />}
-            message={t.customers.empty}
-            action={
+            message={query.trim() ? t.common.noMatches : t.customers.empty}
+            action={query.trim() ? undefined : (
               <button
                 type="button"
                 className="btn primary"
@@ -98,7 +99,7 @@ export default function Customers() {
                 <IconPlus size={18} />
                 {t.customers.newCustomer}
               </button>
-            }
+            )}
           />
         )
         : (
@@ -124,9 +125,16 @@ export default function Customers() {
           </div>
         )}
 
-      {editing
-        ? (
-          <Sheet title={t.customers.newCustomer} onClose={() => setEditing(null)}>
+      {error ? <Toast message={error} tone="bad" onDone={() => setError(null)} /> : null}
+
+      <Sheet
+        open={editing !== null}
+        title={isNew ? t.customers.newCustomer : t.customers.editCustomer}
+        onClose={() => setEditing(null)}
+      >
+        {editing
+          ? (
+          <>
             <div style={{ display: "grid", gap: 10 }}>
               <TextField
                 label={t.customers.nameAr}
@@ -207,7 +215,6 @@ export default function Customers() {
                     label={t.customers.taxNumber}
                     value={editing.customer.tax_registration_number ?? ""}
                     dir="ltr"
-                    hint={t.customers.taxNumberRequired}
                     onChange={(value) =>
                       setEditing({
                         ...editing,
@@ -240,7 +247,6 @@ export default function Customers() {
               </div>
             </div>
 
-            {error ? <Toast message={error} tone="bad" onDone={() => setError(null)} /> : null}
             <div className="actions">
               <button type="button" className="btn" onClick={() => setEditing(null)}>
                 {t.common.cancel}
@@ -249,9 +255,10 @@ export default function Customers() {
                 {t.common.save}
               </button>
             </div>
-          </Sheet>
-        )
-        : null}
+          </>
+          )
+          : null}
+      </Sheet>
     </>
   );
 }

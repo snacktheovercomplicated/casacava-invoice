@@ -3,7 +3,15 @@ import { api, ApiError } from "../api/client.ts";
 import { readThrough } from "../api/offline.ts";
 import type { Lang, Settings as SettingsRow } from "../api/types.ts";
 import { useI18n } from "../i18n/index.tsx";
-import { Segmented, Skeleton, TextField, Toast } from "../ui/components.tsx";
+import {
+  EmptyState,
+  PercentField,
+  Segmented,
+  Skeleton,
+  TextField,
+  Toast,
+  useLeaveGuard,
+} from "../ui/components.tsx";
 import { useTheme } from "../ui/theme.tsx";
 import { IconAuto, IconMoon, IconSun } from "../ui/icons.tsx";
 
@@ -12,18 +20,15 @@ function Appearance() {
   const { t } = useI18n();
   const { choice, setChoice } = useTheme();
   return (
-    <>
-      <Segmented
-        value={choice}
-        onChange={setChoice}
-        options={[
-          { value: "auto" as const, label: t.theme.auto, icon: <IconAuto size={16} /> },
-          { value: "light" as const, label: t.theme.light, icon: <IconSun size={16} /> },
-          { value: "dark" as const, label: t.theme.dark, icon: <IconMoon size={16} /> },
-        ]}
-      />
-      <div className="tiny muted" style={{ marginBlockStart: 8 }}>{t.theme.autoHint}</div>
-    </>
+    <Segmented
+      value={choice}
+      onChange={setChoice}
+      options={[
+        { value: "auto" as const, label: t.theme.auto, icon: <IconAuto size={16} /> },
+        { value: "light" as const, label: t.theme.light, icon: <IconSun size={16} /> },
+        { value: "dark" as const, label: t.theme.dark, icon: <IconMoon size={16} /> },
+      ]}
+    />
   );
 }
 
@@ -77,16 +82,55 @@ function BilingualPair(
 export default function Settings({ onSignOut }: { onSignOut: () => void }) {
   const { t } = useI18n();
   const [settings, setSettings] = useState<SettingsRow | null>(null);
+  const [baseline, setBaseline] = useState("");
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = () => {
+    setFailed(false);
     readThrough("settings", () => api.getSettings())
-      .then((r) => setSettings(r.value))
-      .catch(() => setSettings(null));
-  }, []);
+      .then((r) => {
+        setSettings(r.value);
+        setBaseline(JSON.stringify(r.value));
+      })
+      // It used to show the loading shapes forever when this failed.
+      .catch(() => setFailed(true));
+  };
+  useEffect(load, []);
 
+  async function save(): Promise<boolean> {
+    if (!settings) return false;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await api.saveSettings(settings);
+      setSettings(saved);
+      setBaseline(JSON.stringify(saved));
+      setMessage(t.common.saved);
+      return true;
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : t.errors.generic);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const leaveSheet = useLeaveGuard(
+    settings !== null && JSON.stringify(settings) !== baseline,
+    save,
+  );
+
+  if (failed) {
+    return (
+      <EmptyState
+        message={t.errors.network}
+        action={<button type="button" className="btn" onClick={load}>{t.common.retry}</button>}
+      />
+    );
+  }
   if (!settings) return <Skeleton rows={3} />;
 
   const set = (changes: Partial<SettingsRow>) => {
@@ -94,25 +138,12 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
     setMessage(null);
   };
 
-  async function save() {
-    if (!settings) return;
-    setSaving(true);
-    setError(null);
+  async function readLogo(file: File) {
     try {
-      const saved = await api.saveSettings(settings);
-      setSettings(saved);
-      setMessage(t.common.saved);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t.errors.generic);
-    } finally {
-      setSaving(false);
+      set({ logo_data_url: await logoDataUrl(file) });
+    } catch {
+      setError(t.errors.generic);
     }
-  }
-
-  function readLogo(file: File) {
-    const reader = new FileReader();
-    reader.onload = () => set({ logo_data_url: String(reader.result) });
-    reader.readAsDataURL(file);
   }
 
   return (
@@ -129,7 +160,6 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
       <div className="card">
         <h2>{t.settings.company}</h2>
         <div style={{ display: "grid", gap: 14 }}>
-          <div className="banner info small">{t.settings.bilingualHint}</div>
           <BilingualPair
             label={t.settings.tradeNameAr.replace(" (Arabic)", "").replace(" (عربي)", "")}
             arValue={settings.trade_name_ar ?? ""}
@@ -205,24 +235,11 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
       <div className="card">
         <h2>{t.settings.documents}</h2>
         <div style={{ display: "grid", gap: 14 }}>
-          <div className="field-num">
-            <label htmlFor="vat">{t.settings.defaultVat}</label>
-            <input
-              id="vat"
-              type="text"
-              inputMode="decimal"
-              value={String(settings.default_vat_rate_bp / 100)}
-              onChange={(event) => {
-                const percent = Number(event.target.value);
-                if (Number.isFinite(percent)) {
-                  set({ default_vat_rate_bp: Math.round(percent * 100) });
-                }
-              }}
-            />
-            <div className="tiny muted" style={{ marginBlockStart: 4 }}>
-              {t.settings.defaultVatHelp}
-            </div>
-          </div>
+          <PercentField
+            label={`${t.settings.defaultVat} %`}
+            bp={settings.default_vat_rate_bp}
+            onChange={(bp) => set({ default_vat_rate_bp: bp })}
+          />
 
           <div>
             <label htmlFor="deflang">{t.settings.defaultLanguage}</label>
@@ -270,6 +287,43 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
       <button type="button" className="btn block" onClick={onSignOut}>
         {t.nav.signOut}
       </button>
+
+      {leaveSheet}
     </>
   );
+}
+
+/**
+ * The server keeps the logo as text and refuses anything over 500,000
+ * characters, which a phone photo or a large PNG passes easily — the save
+ * then failed with a technical message. A logo prints a few centimetres wide,
+ * so anything big is scaled to 600 pixels on its longest side first.
+ */
+const LOGO_LIMIT = 480_000;
+
+async function logoDataUrl(file: File): Promise<string> {
+  const original = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  if (original.length <= LOGO_LIMIT) return original;
+
+  const image = new Image();
+  image.src = original;
+  await image.decode();
+  const scale = Math.min(1, 600 / Math.max(image.naturalWidth, image.naturalHeight, 1));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext("2d")!;
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const png = canvas.toDataURL("image/png");
+  if (png.length <= LOGO_LIMIT) return png;
+  // A photo-like logo: JPEG, on the white it will be printed on.
+  context.globalCompositeOperation = "destination-over";
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85);
 }

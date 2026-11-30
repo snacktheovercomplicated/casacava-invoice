@@ -61,7 +61,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
       </header>
 
       <main className="main" style={{ justifyContent: "center", paddingBlockEnd: 40 }}>
-        <form className="card" onSubmit={submit}>
+        <form className="card login-card" onSubmit={submit}>
           <h2>{t.login.title}</h2>
           <div style={{ display: "grid", gap: 12 }}>
             <TextField
@@ -70,6 +70,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
               onChange={setEmail}
               type="email"
               dir="ltr"
+              autoComplete="username"
               disabled={busy}
             />
             <TextField
@@ -78,6 +79,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: User) => void
               onChange={setPassword}
               type="password"
               dir="ltr"
+              autoComplete="current-password"
               disabled={busy}
             />
             {error ? <div className="banner bad">{error}</div> : null}

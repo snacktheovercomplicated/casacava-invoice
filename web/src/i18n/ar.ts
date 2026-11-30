@@ -25,7 +25,6 @@ const ar: Strings = {
     auto: "تلقائي",
     light: "فاتح",
     dark: "داكن",
-    autoHint: "يتبع إعداد هاتفك أو جهازك",
     change: "تغيير المظهر",
   },
 
@@ -53,6 +52,7 @@ const ar: Strings = {
     egp: "جنيه",
     of: "من",
     unnamed: "بدون اسم",
+    noMatches: "لا توجد نتائج مطابقة",
   },
 
   status: {
@@ -91,7 +91,7 @@ const ar: Strings = {
     draftNoNumber: "مسودة",
     issuedBy: "أصدرها",
     cancelledOn: "ملغاة",
-    openPdf: "PDF",
+    openPdf: "حفظ PDF",
     documentTypes: {
       invoice: "فاتورة",
       credit_note: "إشعار خصم",
@@ -128,7 +128,6 @@ const ar: Strings = {
     viewTitle: "فاتورة",
     documentType: "نوع المستند",
     documentLanguage: "لغة الفاتورة",
-    documentLanguageHelp: "اللغة التي تُطبع بها هذه الفاتورة، مهما كانت لغة البرنامج",
     priceTier: "الأسعار",
     tierRetail: "قطاعي",
     tierWholesale: "جملة",
@@ -159,16 +158,14 @@ const ar: Strings = {
     paymentTerms: "شروط الدفع",
     saveDraft: "حفظ المسودة",
     deleteDraft: "حذف المسودة",
-    deleteDraftConfirm: "حذف هذه المسودة؟ يمكن حذف المسودات بحرية.",
+    deleteDraftConfirm: "حذف هذه المسودة؟",
     issue: "إصدار الفاتورة",
     issueTitle: "إصدار هذه الفاتورة؟",
     issueBody:
       "سوف تأخذ رقم الفاتورة التالي ولا يمكن تعديلها أو حذفها بعد ذلك أبداً. " +
       "التصحيحات تتم عن طريق إشعار خصم.",
     issueConfirm: "نعم، أصدرها",
-    issueOffline:
-      "الإصدار يحتاج إلى اتصال. رقم الفاتورة لا يصدر إلا من الخادم، حتى لا " +
-      "يحصل كلاكما على نفس الرقم. المسودة محفوظة ويمكنك إصدارها عند عودة الاتصال.",
+    issueOffline: "الإصدار يحتاج إلى اتصال. احفظ المسودة وأصدرها عند عودة الاتصال.",
     issuing: "جاري الإصدار…",
     issuedNotice: "تم الإصدار. لا يمكن تغيير هذه الفاتورة بعد الآن.",
     cancelInvoice: "إلغاء الفاتورة",
@@ -187,11 +184,11 @@ const ar: Strings = {
   items: {
     title: "المنتجات",
     newItem: "منتج جديد",
+    editItem: "تعديل المنتج",
     empty: "لا توجد منتجات بعد",
     searchPlaceholder: "ابحث في المنتجات",
     nameAr: "الاسم بالعربية",
     nameEn: "الاسم بالإنجليزية",
-    nameHelp: "يكفي أحد الاسمين",
     categoryAr: "التصنيف بالعربية",
     categoryEn: "التصنيف بالإنجليزية",
     unitPrice: "سعر القطاعي",
@@ -204,14 +201,15 @@ const ar: Strings = {
     active: "ظاهر في القائمة",
     showInactive: "عرض المنتجات المخفية",
     deactivate: "إخفاء",
-    deactivateConfirm:
-      "إخفاء هذا المنتج؟ سيبقى على كل فاتورة تستخدمه بالفعل — المنتجات لا تُحذف أبداً.",
+    deactivateConfirm: "إخفاء هذا المنتج؟",
+    deactivateBody: "سيبقى على كل فاتورة تستخدمه بالفعل.",
     hidden: "مخفي",
   },
 
   customers: {
     title: "العملاء",
     newCustomer: "عميل جديد",
+    editCustomer: "تعديل العميل",
     empty: "لا يوجد عملاء بعد",
     searchPlaceholder: "الاسم أو الهاتف",
     nameAr: "الاسم بالعربية",
@@ -247,9 +245,6 @@ const ar: Strings = {
     logoRemove: "إزالة الشعار",
     documents: "المستندات",
     defaultVat: "نسبة الضريبة الافتراضية",
-    defaultVatHelp:
-      "كل منتج ليس له نسبة خاصة يتبع هذه النسبة. اضبطها على ١٤٪ يوم التسجيل " +
-      "في ضريبة القيمة المضافة وتتحرك كل المنتجات دفعة واحدة.",
     defaultLanguage: "لغة الفاتورة الافتراضية",
     paymentTermsAr: "شروط الدفع (عربي)",
     paymentTermsEn: "شروط الدفع (إنجليزي)",
@@ -263,9 +258,11 @@ const ar: Strings = {
       "لا توجد نسخة إنجليزية. الفاتورة الإنجليزية ستطبع النص العربي هنا.",
     missingArabic:
       "لا توجد نسخة عربية. الفاتورة العربية ستطبع النص الإنجليزي هنا.",
-    bilingualHint:
-      "كل خانة من هذه تُطبع على الفاتورة بلغة الفاتورة نفسها. " +
-      "املأ الجانبين إذا كنت ترسل فواتير باللغتين.",
+  },
+
+  leave: {
+    title: "حفظ التغييرات؟",
+    discard: "لا تحفظ",
   },
 
   errors: {

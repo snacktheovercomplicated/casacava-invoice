@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { api, ApiError } from "../api/client.ts";
 import { computeLocally, outbox, readThrough } from "../api/offline.ts";
 import type {
@@ -15,35 +16,43 @@ import type {
 import { useI18n } from "../i18n/index.tsx";
 import { governorateName } from "../i18n/governorates.ts";
 import {
+  ConfirmSheet,
   EmptyState,
   Money,
   MoneyField,
+  PercentField,
   Pill,
   QuantityField,
+  reducedMotion,
   SearchField,
   Sheet,
   Skeleton,
   TextField,
   Toast,
+  useLeaveGuard,
 } from "../ui/components.tsx";
 import { IconOffline, IconPlus, IconTrash } from "../ui/icons.tsx";
 import { computeDocument, computeLine, formatPiastres } from "../../../src/lib/money.ts";
 import { amountInArabicWords } from "../../../src/lib/words_ar.ts";
 import { amountInEnglishWords } from "../../../src/lib/words_en.ts";
-import { navigate } from "../App.tsx";
+import { navigate, setLeaveGuard } from "../route.ts";
 
 /**
- * Which name the single visible box is editing. `pick` shows whichever name
- * exists, so the box must write back to that same one — otherwise editing the
- * Arabic name of an Arabic-only product while the app is in English would
- * silently create an English name holding Arabic text.
+ * Which name the single visible box is editing: the one the line has, so that
+ * editing the Arabic name of an Arabic-only product while the app is in
+ * English does not create an English name holding Arabic text.
+ *
+ * The box shows that field's raw text. It used to show `pick(...)`, which
+ * trims, so every space was deleted the moment it was typed. An emptied box
+ * holds "" rather than null so it stays on the same field instead of jumping
+ * to the other language; the server turns "" into null on save.
  */
 function nameFieldFor(
   line: { name_ar: string | null; name_en: string | null },
   lang: Lang,
 ): "name_ar" | "name_en" {
-  if (line.name_ar && !line.name_en) return "name_ar";
-  if (line.name_en && !line.name_ar) return "name_en";
+  if (line.name_ar != null && line.name_en == null) return "name_ar";
+  if (line.name_en != null && line.name_ar == null) return "name_en";
   return lang === "ar" ? "name_ar" : "name_en";
 }
 
@@ -116,9 +125,14 @@ export default function Editor(
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"issue" | "cancel" | "product" | "customer" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    "issue" | "cancel" | "delete" | "product" | "customer" | null
+  >(null);
+  /** The form as last loaded or saved; anything else is unsaved work. */
+  const [baseline, setBaseline] = useState("");
+  const [added, setAdded] = useState<{ index: number } | null>(null);
+  const linesRef = useRef<HTMLDivElement>(null);
+  const totalsRef = useRef<HTMLDivElement>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [makingPdf, setMakingPdf] = useState(false);
 
@@ -138,15 +152,15 @@ export default function Editor(
         setServer(found.invoice);
         setServerLines(found.lines);
         setStatus(found.invoice.doc_status);
-        setForm(toDraft(found.invoice, found.lines));
+        start(toDraft(found.invoice, found.lines));
       } catch (caught) {
         if (!live) return;
         if (caught instanceof ApiError && caught.status === 404) {
-          setForm(emptyDraft(loaded)); // a brand new invoice
+          start(emptyDraft(loaded)); // a brand new invoice
         } else {
           // Offline, or the server is unreachable: look for a queued copy.
           const queued = (await outbox.all()).find((entry) => entry.id === id);
-          setForm(queued ? queued.draft : emptyDraft(loaded));
+          start(queued ? queued.draft : emptyDraft(loaded));
         }
       } finally {
         if (live) setLoading(false);
@@ -156,6 +170,11 @@ export default function Editor(
       live = false;
     };
   }, [id]);
+
+  function start(draft: DraftInput) {
+    setForm(draft);
+    setBaseline(JSON.stringify(draft));
+  }
 
   const patch = useCallback((changes: Partial<DraftInput>) => {
     setForm((current) => (current ? { ...current, ...changes } : current));
@@ -200,6 +219,7 @@ export default function Editor(
       setServer(result.invoice);
       setServerLines(result.lines);
       setStatus(result.invoice.doc_status);
+      setBaseline(JSON.stringify(form));
       setMessage(t.common.saved);
       return true;
     } catch (caught) {
@@ -207,6 +227,7 @@ export default function Editor(
         // Held on the device and sent when the connection comes back.
         await outbox.queue(id, form);
         onQueued();
+        setBaseline(JSON.stringify(form));
         setMessage(t.status.offline);
         return true;
       }
@@ -235,7 +256,7 @@ export default function Editor(
       setServer(result.invoice);
       setServerLines(result.lines);
       setStatus(result.invoice.doc_status);
-      setForm(toDraft(result.invoice, result.lines));
+      start(toDraft(result.invoice, result.lines));
       setMessage(t.editor.issuedNotice);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : t.errors.generic);
@@ -260,7 +281,7 @@ export default function Editor(
   }
 
   async function removeDraft() {
-    if (!confirm(t.editor.deleteDraftConfirm)) return;
+    setDialog(null);
     try {
       await api.deleteDraft(id);
     } catch {
@@ -268,6 +289,7 @@ export default function Editor(
     }
     await outbox.remove(id);
     onQueued();
+    setLeaveGuard(null); // it is gone; there is nothing left to save
     navigate({ screen: "invoices" });
   }
 
@@ -301,14 +323,60 @@ export default function Editor(
   }
 
   async function makeCreditNote() {
+    if (saving) return; // a second tap made a second credit note
     const newId = crypto.randomUUID();
+    setSaving(true);
     try {
       await api.creditNote(id, newId);
       navigate({ screen: "invoice", id: newId });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : t.errors.generic);
+    } finally {
+      setSaving(false);
     }
   }
+
+  /** Fold the line away, then take it out of the invoice. */
+  function removeLine(index: number) {
+    const drop = () =>
+      setForm((current) =>
+        current ? { ...current, lines: current.lines.filter((_, i) => i !== index) } : current
+      );
+    const el = linesRef.current?.children[index] as HTMLElement | undefined;
+    setMessage(null);
+    if (!el || reducedMotion()) return drop();
+    const fold = el.animate(
+      [
+        { blockSize: `${el.offsetHeight}px`, opacity: 1 },
+        { blockSize: "0px", opacity: 0, marginBlockEnd: "-10px" },
+      ],
+      { duration: 200, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" },
+    );
+    // Lines are keyed by position, so the folded box is reused for the next
+    // line: re-render first, then let go of the fold.
+    fold.finished.then(() => {
+      flushSync(drop);
+      fold.cancel();
+    });
+  }
+
+  function addLine(line: DraftLineInput) {
+    if (!form) return;
+    setAdded({ index: form.lines.length });
+    patch({ lines: [...form.lines, line] });
+    setDialog(null);
+  }
+
+  // Bring a newly added line into view: it lands at the bottom of the list,
+  // often below the fold, right after the picker has covered the screen.
+  useEffect(() => {
+    if (added === null) return;
+    const el = linesRef.current?.children[added.index] as HTMLElement | undefined;
+    el?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
+  }, [added]);
+
+  const dirty = !readOnly && form !== null && JSON.stringify(form) !== baseline;
+  const leaveSheet = useLeaveGuard(dirty, save);
 
   if (loading || !form) return <Skeleton rows={4} />;
 
@@ -367,9 +435,6 @@ export default function Editor(
               <option value="ar">العربية</option>
               <option value="en">English</option>
             </select>
-            <div className="tiny muted" style={{ marginBlockStart: 4 }}>
-              {t.editor.documentLanguageHelp}
-            </div>
           </div>
           <div>
             <label htmlFor="tier">{t.editor.priceTier}</label>
@@ -390,12 +455,12 @@ export default function Editor(
       {/* ---- who it is for ---- */}
       <div className="card">
         <div className="row">
-          <h2 className="grow" style={{ margin: 0 }}>{t.editor.customer}</h2>
+          <h2 className="card-title grow">{t.editor.customer}</h2>
           {!readOnly
             ? (
               <button
                 type="button"
-                className="btn ghost"
+                className="btn sm"
                 onClick={() => setDialog("customer")}
               >
                 {t.editor.chooseCustomer}
@@ -443,7 +508,7 @@ export default function Editor(
       {/* ---- what is on it ---- */}
       <div className="card">
         <div className="row">
-          <h2 className="grow" style={{ margin: 0 }}>{t.editor.lines}</h2>
+          <h2 className="card-title grow">{t.editor.lines}</h2>
           {!readOnly
             ? (
               <button
@@ -473,9 +538,9 @@ export default function Editor(
             />
           )
           : (
-            <div className="lines">
+            <div className="lines" ref={linesRef}>
               {form.lines.map((line, index) => (
-                <div className="line" key={index}>
+                <div className={`line${added?.index === index ? " entering" : ""}`} key={index}>
                   <div className="line-head">
                     <span className="n">{index + 1}</span>
                     <div className="grow truncate" dir="auto" style={{ fontWeight: 650 }}>
@@ -487,8 +552,7 @@ export default function Editor(
                           type="button"
                           className="icon-btn"
                           aria-label={t.common.remove}
-                          onClick={() =>
-                            patch({ lines: form.lines.filter((_, i) => i !== index) })}
+                          onClick={() => removeLine(index)}
                         >
                           <IconTrash />
                         </button>
@@ -499,13 +563,13 @@ export default function Editor(
                     <div style={{ marginBlockEnd: 10 }}>
                       <TextField
                         label={t.editor.lineName}
-                        value={pick(line.name_ar, line.name_en)}
+                        value={line[nameFieldFor(line, lang)] ?? ""}
                         disabled={readOnly}
                         onChange={(value) =>
                           patchLine(index, {
                             ...(nameFieldFor(line, lang) === "name_ar"
-                              ? { name_ar: value || null }
-                              : { name_en: value || null }),
+                              ? { name_ar: value }
+                              : { name_en: value }),
                             // typing over a picked product detaches it
                             item_id: null,
                           })}
@@ -550,24 +614,12 @@ export default function Editor(
                     </div>
                     {line.discount_type === "percent"
                       ? (
-                        <div className="field-num">
-                          <label htmlFor={`dv-${index}`}>%</label>
-                          <input
-                            id={`dv-${index}`}
-                            type="text"
-                            inputMode="decimal"
-                            disabled={readOnly}
-                            value={String(line.discount_value / 100)}
-                            onChange={(event) => {
-                              const percent = Number(event.target.value);
-                              if (Number.isFinite(percent)) {
-                                patchLine(index, {
-                                  discount_value: Math.round(percent * 100),
-                                });
-                              }
-                            }}
-                          />
-                        </div>
+                        <PercentField
+                          label="%"
+                          bp={line.discount_value}
+                          disabled={readOnly}
+                          onChange={(bp) => patchLine(index, { discount_value: bp })}
+                        />
                       )
                       : line.discount_type === "amount"
                       ? (
@@ -597,20 +649,13 @@ export default function Editor(
       </div>
 
       {totals && form.lines.length > 0
-        ? (
-          <div className="sticky-total">
-            <span className="lbl">{t.editor.grandTotal}</span>
-            <span className="val ltr">
-              {formatPiastres(totals.document.totalPiastres)} {t.common.egp}
-            </span>
-          </div>
-        )
+        ? <FloatingTotal piastres={totals.document.totalPiastres} target={totalsRef} />
         : null}
 
       {/* ---- what it comes to ---- */}
       {totals
         ? (
-          <div className="card">
+          <div className="card" ref={totalsRef}>
             <div className="totals">
               <div className="r">
                 <span>{t.editor.subtotal}</span>
@@ -691,7 +736,11 @@ export default function Editor(
                   {online ? null : <IconOffline size={18} />}
                   {t.editor.issue}
                 </button>
-                <button type="button" className="btn danger block" onClick={removeDraft}>
+                <button
+                  type="button"
+                  className="btn danger block"
+                  onClick={() => setDialog("delete")}
+                >
                   {t.editor.deleteDraft}
                 </button>
               </>
@@ -709,7 +758,12 @@ export default function Editor(
                     </button>
                   )
                   : null}
-                <button type="button" className="btn block" onClick={makeCreditNote}>
+                <button
+                  type="button"
+                  className="btn block"
+                  disabled={saving}
+                  onClick={makeCreditNote}
+                >
                   {t.editor.creditNote}
                 </button>
               </>
@@ -717,67 +771,65 @@ export default function Editor(
         </div>
       </div>
 
-      {dialog === "issue"
-        ? (
-          <Sheet title={t.editor.issueTitle} onClose={() => setDialog(null)}>
-            <p>{t.editor.issueBody}</p>
-            <div className="actions">
-              <button type="button" className="btn" onClick={() => setDialog(null)}>
-                {t.common.cancel}
-              </button>
-              <button type="button" className="btn primary" onClick={issue}>
-                {t.editor.issueConfirm}
-              </button>
-            </div>
-          </Sheet>
-        )
-        : null}
+      <ConfirmSheet
+        open={dialog === "issue"}
+        title={t.editor.issueTitle}
+        body={t.editor.issueBody}
+        confirmLabel={t.editor.issueConfirm}
+        onConfirm={issue}
+        onClose={() => setDialog(null)}
+      />
 
-      {dialog === "cancel"
-        ? (
-          <Sheet title={t.editor.cancelTitle} onClose={() => setDialog(null)}>
-            <p>{t.editor.cancelBody}</p>
-            <TextField
-              label={t.editor.cancelReason}
-              value={cancelReason}
-              onChange={setCancelReason}
-            />
-            <div className="actions">
-              <button type="button" className="btn" onClick={() => setDialog(null)}>
-                {t.common.cancel}
-              </button>
-              <button
-                type="button"
-                className="btn danger"
-                disabled={!cancelReason.trim()}
-                onClick={cancelInvoice}
-              >
-                {t.editor.cancelConfirm}
-              </button>
-            </div>
-          </Sheet>
-        )
-        : null}
+      <ConfirmSheet
+        open={dialog === "delete"}
+        title={t.editor.deleteDraftConfirm}
+        confirmLabel={t.editor.deleteDraft}
+        danger
+        onConfirm={removeDraft}
+        onClose={() => setDialog(null)}
+      />
 
-      {dialog === "product"
-        ? (
-          <ProductPicker
-            tier={form.price_tier}
-            defaultVatBp={settings?.default_vat_rate_bp ?? 0}
-            onClose={() => setDialog(null)}
-            onPick={(line) => {
-              patch({ lines: [...form.lines, line] });
-              setDialog(null);
-            }}
-          />
-        )
-        : null}
+      <Sheet open={dialog === "cancel"} title={t.editor.cancelTitle} onClose={() => setDialog(null)}>
+        <p>{t.editor.cancelBody}</p>
+        <TextField
+          label={t.editor.cancelReason}
+          value={cancelReason}
+          onChange={setCancelReason}
+        />
+        <div className="actions">
+          <button type="button" className="btn" onClick={() => setDialog(null)}>
+            {t.common.cancel}
+          </button>
+          <button
+            type="button"
+            className="btn danger"
+            disabled={!cancelReason.trim()}
+            onClick={cancelInvoice}
+          >
+            {t.editor.cancelConfirm}
+          </button>
+        </div>
+      </Sheet>
 
-      {dialog === "customer"
-        ? (
-          <CustomerPicker
-            onClose={() => setDialog(null)}
-            onPick={(customer) => {
+      <Sheet
+        open={dialog === "product"}
+        title={t.editor.pickProduct}
+        onClose={() => setDialog(null)}
+      >
+        <ProductPicker
+          tier={form.price_tier}
+          defaultVatBp={settings?.default_vat_rate_bp ?? 0}
+          onPick={addLine}
+        />
+      </Sheet>
+
+      <Sheet
+        open={dialog === "customer"}
+        title={t.editor.chooseCustomer}
+        onClose={() => setDialog(null)}
+      >
+        <CustomerPicker
+          onPick={(customer) => {
               patch({
                 customer_id: customer.id,
                 customer_name_ar: customer.name_ar,
@@ -791,21 +843,53 @@ export default function Editor(
               });
               setDialog(null);
             }}
-          />
-        )
-        : null}
+        />
+      </Sheet>
+
+      {leaveSheet}
     </>
+  );
+}
+
+/**
+ * The running total, floating above the tabs while the line items are being
+ * worked on. It steps aside once the totals card itself is on screen or
+ * scrolled past, instead of sitting on top of it and saying the same number
+ * twice. Rendered at the top level so the screen's own fade cannot move it.
+ */
+function FloatingTotal(
+  { piastres, target }: { piastres: number; target: { current: HTMLElement | null } },
+) {
+  const { t } = useI18n();
+  const [away, setAway] = useState(false);
+
+  useEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    const watch = new IntersectionObserver(
+      ([entry]) => setAway(entry.isIntersecting || entry.boundingClientRect.top < 0),
+      { rootMargin: "0px 0px -90px 0px" },
+    );
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [target]);
+
+  return createPortal(
+    <div className={`float-total${away ? " away" : ""}`} aria-hidden={away}>
+      <span className="lbl">{t.editor.grandTotal}</span>
+      <span className="val ltr">{formatPiastres(piastres)} {t.common.egp}</span>
+    </div>,
+    document.body,
   );
 }
 
 /* -------------------------------------------------------------------------- */
 
 function ProductPicker(
-  { tier, defaultVatBp, onPick, onClose }: {
+  { tier, defaultVatBp, onPick }: {
     tier: "retail" | "wholesale";
     defaultVatBp: number;
     onPick: (line: DraftLineInput) => void;
-    onClose: () => void;
   },
 ) {
   const { t, pick } = useI18n();
@@ -845,10 +929,12 @@ function ProductPicker(
   }
 
   return (
-    <Sheet title={t.editor.pickProduct} onClose={onClose}>
+    <>
       <SearchField value={query} onChange={setQuery} placeholder={t.items.searchPlaceholder} />
       <div style={{ marginBlockStart: 10 }}>
-        {items === null ? <Skeleton rows={4} /> : shown.map((item) => (
+        {items === null ? <Skeleton rows={4} /> : shown.length === 0
+          ? <EmptyState message={query.trim() ? t.common.noMatches : t.items.empty} />
+          : shown.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -887,13 +973,11 @@ function ProductPicker(
           {t.editor.freeText}
         </button>
       </div>
-    </Sheet>
+    </>
   );
 }
 
-function CustomerPicker(
-  { onPick, onClose }: { onPick: (customer: Customer) => void; onClose: () => void },
-) {
+function CustomerPicker({ onPick }: { onPick: (customer: Customer) => void }) {
   const { t, pick } = useI18n();
   const [customers, setCustomers] = useState<Customer[] | null>(null);
   const [query, setQuery] = useState("");
@@ -912,11 +996,11 @@ function CustomerPicker(
   });
 
   return (
-    <Sheet title={t.editor.chooseCustomer} onClose={onClose}>
+    <>
       <SearchField value={query} onChange={setQuery} placeholder={t.customers.searchPlaceholder} />
       <div style={{ marginBlockStart: 10 }}>
         {customers === null ? <Skeleton rows={4} /> : shown.length === 0
-          ? <EmptyState message={t.customers.empty} />
+          ? <EmptyState message={query.trim() ? t.common.noMatches : t.customers.empty} />
           : shown.map((customer) => (
             <button
               key={customer.id}
@@ -929,6 +1013,6 @@ function CustomerPicker(
             </button>
           ))}
       </div>
-    </Sheet>
+    </>
   );
 }

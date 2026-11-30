@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { readThrough } from "../api/offline.ts";
 import type { Invoice, UnexplainedNumber, UnusedNumber } from "../api/types.ts";
@@ -17,15 +17,21 @@ export default function Invoices({ online }: { online: boolean }) {
 
   const [invoices, setInvoices] = useState<Invoice[] | null>(null);
   const [fresh, setFresh] = useState(true);
+  const latest = useRef(0);
 
   const load = useCallback(async () => {
     const params = { q: query, status, from, to, limit: "100" };
     const key = `invoices:${JSON.stringify(params)}`;
+    // Only the newest search may fill the list: a slow answer to an older one
+    // used to land last and show results for text no longer in the box.
+    const request = ++latest.current;
     try {
       const result = await readThrough(key, () => api.listInvoices(params));
+      if (request !== latest.current) return;
       setInvoices(result.value.invoices);
       setFresh(result.fresh);
     } catch {
+      if (request !== latest.current) return;
       setInvoices([]);
       setFresh(false);
     }
@@ -59,7 +65,7 @@ export default function Invoices({ online }: { online: boolean }) {
           placeholder={t.invoices.searchPlaceholder}
         />
         <div className="line-grid" style={{ marginBlockStart: 10 }}>
-          <div>
+          <div className="phone-span2">
             <label htmlFor="f-status">{t.invoices.filterStatus}</label>
             <select
               id="f-status"
@@ -92,7 +98,7 @@ export default function Invoices({ online }: { online: boolean }) {
           </div>
           {filtering
             ? (
-              <div style={{ alignSelf: "end" }}>
+              <div className="phone-span2" style={{ alignSelf: "end" }}>
                 <button
                   type="button"
                   className="btn block"

@@ -4,9 +4,12 @@ import { readThrough } from "../api/offline.ts";
 import type { Item } from "../api/types.ts";
 import { useI18n } from "../i18n/index.tsx";
 import {
+  ConfirmSheet,
   EmptyState,
   Money,
   MoneyField,
+  OptionalMoneyField,
+  PercentField,
   SearchField,
   Sheet,
   Skeleton,
@@ -35,6 +38,8 @@ export default function Items() {
   const [showHidden, setShowHidden] = useState(false);
   const [editing, setEditing] = useState<{ id: string; item: Partial<Item> } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hiding, setHiding] = useState<Item | null>(null);
+  const isNew = editing !== null && !items?.some((i) => i.id === editing.id);
 
   const load = useCallback(() => {
     readThrough(`items:${showHidden}`, () => api.listItems("", showHidden))
@@ -64,8 +69,13 @@ export default function Items() {
   }
 
   async function hide(item: Item) {
-    if (!confirm(t.items.deactivateConfirm)) return;
-    await api.hideItem(item.id).catch(() => {});
+    setHiding(null);
+    try {
+      await api.hideItem(item.id);
+    } catch (caught) {
+      // This used to be swallowed: the product just stayed, with no word why.
+      setError(caught instanceof ApiError ? caught.message : t.errors.generic);
+    }
     load();
   }
 
@@ -99,8 +109,8 @@ export default function Items() {
         ? (
           <EmptyState
             glyph={<IconProducts size={24} />}
-            message={t.items.empty}
-            action={
+            message={query.trim() ? t.common.noMatches : t.items.empty}
+            action={query.trim() ? undefined : (
               <button
                 type="button"
                 className="btn primary"
@@ -109,7 +119,7 @@ export default function Items() {
                 <IconPlus size={18} />
                 {t.items.newItem}
               </button>
-            }
+            )}
           />
         )
         : (
@@ -144,14 +154,20 @@ export default function Items() {
           </div>
         )}
 
-      {editing
-        ? (
-          <Sheet title={t.items.newItem} onClose={() => setEditing(null)}>
+      {error ? <Toast message={error} tone="bad" onDone={() => setError(null)} /> : null}
+
+      <Sheet
+        open={editing !== null}
+        title={isNew ? t.items.newItem : t.items.editItem}
+        onClose={() => setEditing(null)}
+      >
+        {editing
+          ? (
+          <>
             <div style={{ display: "grid", gap: 10 }}>
               <TextField
                 label={t.items.nameAr}
                 value={editing.item.name_ar ?? ""}
-                hint={t.items.nameHelp}
                 onChange={(value) =>
                   setEditing({ ...editing, item: { ...editing.item, name_ar: value } })}
               />
@@ -182,9 +198,11 @@ export default function Items() {
                     item: { ...editing.item, unit_price_piastres: piastres },
                   })}
               />
-              <MoneyField
+              {/* Empty means no wholesale price, so wholesale invoices fall back
+                  to retail. It showed 0.00 before, and could not be cleared. */}
+              <OptionalMoneyField
                 label={t.items.wholesalePrice}
-                piastres={editing.item.wholesale_price_piastres ?? 0}
+                piastres={editing.item.wholesale_price_piastres ?? null}
                 onChange={(piastres) =>
                   setEditing({
                     ...editing,
@@ -227,23 +245,12 @@ export default function Items() {
                 {editing.item.vat_rate_bp !== null &&
                     editing.item.vat_rate_bp !== undefined
                   ? (
-                    <div className="field-num" style={{ marginBlockStart: 8 }}>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={String(editing.item.vat_rate_bp / 100)}
-                        onChange={(event) => {
-                          const percent = Number(event.target.value);
-                          if (Number.isFinite(percent)) {
-                            setEditing({
-                              ...editing,
-                              item: {
-                                ...editing.item,
-                                vat_rate_bp: Math.round(percent * 100),
-                              },
-                            });
-                          }
-                        }}
+                    <div style={{ marginBlockStart: 8 }}>
+                      <PercentField
+                        label={`${t.items.vatRate} %`}
+                        bp={editing.item.vat_rate_bp}
+                        onChange={(bp) =>
+                          setEditing({ ...editing, item: { ...editing.item, vat_rate_bp: bp } })}
                       />
                     </div>
                   )
@@ -251,7 +258,6 @@ export default function Items() {
               </div>
             </div>
 
-            {error ? <Toast message={error} tone="bad" onDone={() => setError(null)} /> : null}
             <div className="actions">
               <button type="button" className="btn" onClick={() => setEditing(null)}>
                 {t.common.cancel}
@@ -260,17 +266,17 @@ export default function Items() {
                 {t.common.save}
               </button>
             </div>
-            {items?.some((i) => i.id === editing.id)
+            {!isNew && editing.item.is_active !== 0
               ? (
                 <button
                   type="button"
                   className="btn danger block"
                   style={{ marginBlockStart: 10 }}
                   onClick={() => {
-                    const found = items.find((i) => i.id === editing.id);
+                    const found = items?.find((i) => i.id === editing.id);
                     if (found) {
                       setEditing(null);
-                      hide(found);
+                      setHiding(found);
                     }
                   }}
                 >
@@ -278,9 +284,20 @@ export default function Items() {
                 </button>
               )
               : null}
-          </Sheet>
-        )
-        : null}
+          </>
+          )
+          : null}
+      </Sheet>
+
+      <ConfirmSheet
+        open={hiding !== null}
+        title={t.items.deactivateConfirm}
+        body={t.items.deactivateBody}
+        confirmLabel={t.items.deactivate}
+        danger
+        onConfirm={() => hiding && hide(hiding)}
+        onClose={() => setHiding(null)}
+      />
     </>
   );
 }

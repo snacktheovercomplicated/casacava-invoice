@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api, ApiError, setToken } from "./api/client.ts";
+import { navigate, type Route, useRoute } from "./route.ts";
 import { isOnline, outbox, watchConnection } from "./api/offline.ts";
 import type { Lang, User } from "./api/types.ts";
 import { LanguageProvider, useI18n } from "./i18n/index.tsx";
@@ -23,47 +24,9 @@ import Items from "./screens/Items.tsx";
 import Customers from "./screens/Customers.tsx";
 import Settings from "./screens/Settings.tsx";
 
-/* -------------------------------------------------------------------------- */
-/* Routing                                                                    */
-/* -------------------------------------------------------------------------- */
-
-export type Route =
-  | { screen: "invoices" }
-  | { screen: "invoice"; id: string }
-  | { screen: "items" }
-  | { screen: "customers" }
-  | { screen: "settings" };
-
-/**
- * Hash routing, not paths. It behaves identically when the app is served by
- * the Worker and when it is loaded from a file inside the packaged Windows,
- * Linux and Android builds, where there is no server to rewrite a path.
- */
-function parseHash(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  if (parts[0] === "items") return { screen: "items" };
-  if (parts[0] === "customers") return { screen: "customers" };
-  if (parts[0] === "settings") return { screen: "settings" };
-  if (parts[0] === "invoices" && parts[1]) return { screen: "invoice", id: parts[1] };
-  return { screen: "invoices" };
-}
-
-export function navigate(route: Route): void {
-  const hash = route.screen === "invoice"
-    ? `#/invoices/${route.id}`
-    : `#/${route.screen}`;
-  if (globalThis.location.hash !== hash) globalThis.location.hash = hash;
-}
-
-function useRoute(): Route {
-  const [route, setRoute] = useState<Route>(() => parseHash(globalThis.location.hash));
-  useEffect(() => {
-    const onChange = () => setRoute(parseHash(globalThis.location.hash));
-    globalThis.addEventListener("hashchange", onChange);
-    return () => globalThis.removeEventListener("hashchange", onChange);
-  }, []);
-  return route;
-}
+// Screens import navigate from here; routing itself lives in route.ts.
+export { navigate };
+export type { Route };
 
 /* -------------------------------------------------------------------------- */
 /* Syncing drafts that were written offline                                   */
@@ -197,20 +160,24 @@ function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
           )
           : null}
 
-        {route.screen === "invoices" ? <Invoices online={sync.online} /> : null}
-        {route.screen === "invoice"
-          ? (
-            <Editor
-              id={route.id}
-              online={sync.online}
-              onQueued={sync.refreshCount}
-              user={user}
-            />
-          )
-          : null}
-        {route.screen === "items" ? <Items /> : null}
-        {route.screen === "customers" ? <Customers /> : null}
-        {route.screen === "settings" ? <Settings onSignOut={onSignOut} /> : null}
+        {/* Keyed so each screen (and each invoice) starts fresh and eases in,
+            rather than the next one swapping in under the old one's state. */}
+        <div className="screen" key={route.screen === "invoice" ? route.id : route.screen}>
+          {route.screen === "invoices" ? <Invoices online={sync.online} /> : null}
+          {route.screen === "invoice"
+            ? (
+              <Editor
+                id={route.id}
+                online={sync.online}
+                onQueued={sync.refreshCount}
+                user={user}
+              />
+            )
+            : null}
+          {route.screen === "items" ? <Items /> : null}
+          {route.screen === "customers" ? <Customers /> : null}
+          {route.screen === "settings" ? <Settings onSignOut={onSignOut} /> : null}
+        </div>
       </main>
 
     </div>

@@ -26,7 +26,6 @@ const en = {
     auto: "Automatic",
     light: "Light",
     dark: "Dark",
-    autoHint: "Follows your phone or computer",
     change: "Change appearance",
   },
 
@@ -54,6 +53,7 @@ const en = {
     egp: "EGP",
     of: "of",
     unnamed: "Untitled",
+    noMatches: "Nothing matches that",
   },
 
   status: {
@@ -92,7 +92,7 @@ const en = {
     draftNoNumber: "Draft",
     issuedBy: "Issued by",
     cancelledOn: "Cancelled",
-    openPdf: "PDF",
+    openPdf: "Save PDF",
     documentTypes: {
       invoice: "Invoice",
       credit_note: "Credit note",
@@ -129,7 +129,6 @@ const en = {
     viewTitle: "Invoice",
     documentType: "Document",
     documentLanguage: "Invoice language",
-    documentLanguageHelp: "The language this invoice prints in, whatever the app is set to",
     priceTier: "Prices",
     tierRetail: "Retail",
     tierWholesale: "Wholesale",
@@ -160,17 +159,14 @@ const en = {
     paymentTerms: "Payment terms",
     saveDraft: "Save draft",
     deleteDraft: "Delete draft",
-    deleteDraftConfirm: "Delete this draft? Drafts can be deleted freely.",
+    deleteDraftConfirm: "Delete this draft?",
     issue: "Issue invoice",
     issueTitle: "Issue this invoice?",
     issueBody:
       "It will take the next invoice number and can never be edited or deleted " +
       "afterwards. Corrections are made with a credit note.",
     issueConfirm: "Yes, issue it",
-    issueOffline:
-      "Issuing needs a connection. An invoice number can only be given out by " +
-      "the server, so that both of you never get the same number. The draft is " +
-      "saved and you can issue it when you are back online.",
+    issueOffline: "Issuing needs a connection. Save the draft and issue it when you are back online.",
     issuing: "Issuing…",
     issuedNotice: "Issued. This invoice can no longer be changed.",
     cancelInvoice: "Cancel invoice",
@@ -189,11 +185,11 @@ const en = {
   items: {
     title: "Products",
     newItem: "New product",
+    editItem: "Edit product",
     empty: "No products yet",
     searchPlaceholder: "Search products",
     nameAr: "Arabic name",
     nameEn: "English name",
-    nameHelp: "One of the two is enough",
     categoryAr: "Arabic category",
     categoryEn: "English category",
     unitPrice: "Retail price",
@@ -206,15 +202,15 @@ const en = {
     active: "In the list",
     showInactive: "Show hidden products",
     deactivate: "Hide",
-    deactivateConfirm:
-      "Hide this product? It stays on every invoice that already uses it — " +
-      "products are never deleted.",
+    deactivateConfirm: "Hide this product?",
+    deactivateBody: "It stays on every invoice that already uses it.",
     hidden: "Hidden",
   },
 
   customers: {
     title: "Customers",
     newCustomer: "New customer",
+    editCustomer: "Edit customer",
     empty: "No customers yet",
     searchPlaceholder: "Name or phone",
     nameAr: "Arabic name",
@@ -250,9 +246,6 @@ const en = {
     logoRemove: "Remove logo",
     documents: "Documents",
     defaultVat: "Default VAT rate",
-    defaultVatHelp:
-      "Every product without its own rate follows this. Set it to 14% on the day " +
-      "you register for VAT and the whole catalogue moves at once.",
     defaultLanguage: "Default invoice language",
     paymentTermsAr: "Payment terms (Arabic)",
     paymentTermsEn: "Payment terms (English)",
@@ -266,9 +259,11 @@ const en = {
       "No English version. An English invoice will print the Arabic text here.",
     missingArabic:
       "No Arabic version. An Arabic invoice will print the English text here.",
-    bilingualHint:
-      "Each of these prints on the invoice in the invoice's own language. " +
-      "Fill in both sides if you send invoices in both.",
+  },
+
+  leave: {
+    title: "Save your changes?",
+    discard: "Don't save",
   },
 
   errors: {
